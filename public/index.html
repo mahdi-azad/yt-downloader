@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Easy Media Tool</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tools for the cutter -->
+    <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.11.0/dist/ffmpeg.min.js"></script>
+    <script src="https://unpkg.com/wavesurfer.js@6.6.3/dist/wavesurfer.min.js"></script>
+    <script src="https://unpkg.com/wavesurfer.js@6.6.3/dist/plugin/wavesurfer.regions.min.js"></script>
+</head>
+<body class="bg-slate-100 p-10 font-sans">
+
+    <div class="max-w-2xl mx-auto bg-white p-8 rounded-xl shadow-xl">
+        <h1 class="text-3xl font-bold text-center mb-8 text-blue-600">Video Tool</h1>
+
+        <!-- Buttons to switch modes -->
+        <div class="flex justify-center gap-4 mb-8 border-b pb-4">
+            <button onclick="show('download')" class="font-bold hover:text-blue-500">YouTube Downloader</button>
+            <button onclick="show('cut')" class="font-bold hover:text-blue-500">Media Cutter</button>
+        </div>
+
+        <!-- Section 1: Downloader -->
+        <div id="download-section" class="text-center">
+            <input type="text" id="url" placeholder="Paste YouTube Link..." class="w-full p-3 border rounded mb-4 bg-gray-50">
+            <div class="flex justify-center gap-4">
+                <button onclick="dl('mp3')" class="bg-red-500 text-white px-6 py-2 rounded font-bold hover:bg-red-600">Get MP3</button>
+                <button onclick="dl('mp4')" class="bg-blue-500 text-white px-6 py-2 rounded font-bold hover:bg-blue-600">Get MP4</button>
+            </div>
+        </div>
+
+        <!-- Section 2: Cutter -->
+        <div id="cut-section" class="hidden">
+            <input type="file" id="file-in" class="mb-4 w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"/>
+            <div id="waveform" class="mb-4 bg-gray-900 rounded"></div>
+            <p id="msg" class="text-center text-sm text-gray-500 mb-4">Upload a file to start</p>
+            <button onclick="cutFile()" class="w-full bg-green-500 text-white py-3 rounded font-bold hover:bg-green-600">Crop & Download Selection</button>
+        </div>
+    </div>
+
+    <script>
+        // 1. Switch Tabs
+        function show(mode) {
+            document.getElementById('download-section').style.display = mode === 'download' ? 'block' : 'none';
+            document.getElementById('cut-section').style.display = mode === 'cut' ? 'block' : 'none';
+        }
+
+        // 2. Download Logic
+        function dl(type) {
+            const url = document.getElementById('url').value;
+            if(!url) return alert("Paste a link first!");
+            window.location.href = `/download?url=${encodeURIComponent(url)}&format=${type}`;
+        }
+
+        // 3. Cutter Logic
+        const { createFFmpeg, fetchFile } = FFmpeg;
+        const ffmpeg = createFFmpeg({ log: true });
+        let wavesurfer, myFile;
+
+        document.getElementById('file-in').addEventListener('change', async (e) => {
+            myFile = e.target.files[0];
+            if (!myFile) return;
+
+            // Setup Waveform
+            if (wavesurfer) wavesurfer.destroy();
+            wavesurfer = WaveSurfer.create({
+                container: '#waveform', waveColor: '#A8DBA8', progressColor: '#3B8686', height: 100,
+                plugins: [WaveSurfer.regions.create({ regions: [{start: 0, end: 5, color: 'rgba(255, 0, 0, 0.3)'}] })]
+            });
+            wavesurfer.load(URL.createObjectURL(myFile));
+            
+            // Load FFmpeg engine
+            document.getElementById('msg').innerText = "Loading engine... please wait.";
+            if(!ffmpeg.isLoaded()) await ffmpeg.load();
+            document.getElementById('msg').innerText = "Drag the red box to select area.";
+        });
+
+        async function cutFile() {
+            if(!myFile) return alert("Upload a file first!");
+            const region = Object.values(wavesurfer.regions.list)[0];
+            document.getElementById('msg').innerText = "Processing... do not close.";
+
+            ffmpeg.FS('writeFile', 'input', await fetchFile(myFile));
+            // Cut command: -ss (start), -t (duration), -c copy (fast cut)
+            await ffmpeg.run('-ss', String(region.start), '-t', String(region.end - region.start), '-i', 'input', '-c', 'copy', 'output.mp4');
+            
+            const data = ffmpeg.FS('readFile', 'output.mp4');
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([data.buffer], { type: myFile.type }));
+            a.download = `cut_${myFile.name}`;
+            a.click();
+            document.getElementById('msg').innerText = "Done! Download started.";
+        }
+    </script>
+</body>
+</html>
